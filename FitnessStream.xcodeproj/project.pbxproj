@@ -200,7 +200,7 @@
 			);
 			mainGroup = A1B2C3D4E5F6000100010011;
 			packageReferences = (
-				AAAA000000000001 /* XCLocalSwiftPackageReference "FitnessStreamSDK" */,
+				AAAA000000000001 /* XCRemoteSwiftPackageReference "fitness-stream-sdk" */,
 			);
 			productRefGroup = A1B2C3D4E5F600010001000A /* Products */;
 			projectDirPath = "";
@@ -562,16 +562,21 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		AAAA000000000001 /* XCLocalSwiftPackageReference "FitnessStreamSDK" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = FitnessStreamSDK;
+/* Begin XCRemoteSwiftPackageReference section */
+		AAAA000000000001 /* XCRemoteSwiftPackageReference "fitness-stream-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/wildemat/fitness-stream-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.1.0;
+			};
 		};
-/* End XCLocalSwiftPackageReference section */
+/* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		AAAA000000000002 /* FitnessStreamCore */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = AAAA000000000001 /* XCRemoteSwiftPackageReference "fitness-stream-sdk" */;
 			productName = FitnessStreamCore;
 		};
 /* End XCSwiftPackageProductDependency section */
