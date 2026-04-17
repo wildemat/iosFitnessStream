@@ -48,9 +48,15 @@ final class WorkoutSessionManager: NSObject {
         workoutType.displayName == "Test"
     }
 
+    /// Shared configuration — the SDK's persisted state that StreamConfigView also reads/writes.
+    static let sharedConfiguration = StreamConfiguration()
+
     init(workoutType: WorkoutType) {
         self.workoutType = workoutType
-        self.streamEngine = FitnessStreamEngine(healthStore: HKHealthStore())
+        self.streamEngine = FitnessStreamEngine(
+            healthStore: HKHealthStore(),
+            configuration: Self.sharedConfiguration
+        )
 
         super.init()
 
@@ -60,7 +66,6 @@ final class WorkoutSessionManager: NSObject {
         notificationManager.requestAuthorization()
     }
 
-    /// Register SDK metrics matching the current app capabilities.
     private func setupStreamEngine() {
         streamEngine.register(metrics: [
             "heart_rate",
@@ -74,16 +79,7 @@ final class WorkoutSessionManager: NSObject {
             "elevation_meters",
         ])
 
-        if let urlString = EndpointStorage.endpointURL,
-           let url = URL(string: urlString) {
-            let endpoint = StreamEndpoint(
-                url: url,
-                apiKey: EndpointStorage.apiKey,
-                frequency: EndpointStorage.writeFrequency
-            )
-            streamEngine.configureSimple(endpoint: endpoint)
-        }
-
+        streamEngine.refreshEndpoint()
         streamEngine.collector.watchProvidedMetrics = watchProvidedMetrics
     }
 
@@ -134,10 +130,9 @@ final class WorkoutSessionManager: NSObject {
         watchProvidedMetrics.removeAll()
         streamEngine.collector.watchProvidedMetrics = watchProvidedMetrics
 
-        // Refresh endpoint config in case settings changed
-        refreshEndpointConfig()
+        streamEngine.refreshEndpoint()
 
-        if EndpointStorage.streamEnabled {
+        if streamEngine.configuration.streamEnabled {
             streamEngine.startStreaming(workoutType: workoutType.displayName, startDate: now)
         }
 
@@ -195,20 +190,6 @@ final class WorkoutSessionManager: NSObject {
             }
         } else {
             saveWorkoutToHealthKit()
-        }
-    }
-
-    // MARK: - Endpoint config refresh
-
-    private func refreshEndpointConfig() {
-        if let urlString = EndpointStorage.endpointURL,
-           let url = URL(string: urlString) {
-            let endpoint = StreamEndpoint(
-                url: url,
-                apiKey: EndpointStorage.apiKey,
-                frequency: EndpointStorage.writeFrequency
-            )
-            streamEngine.configureSimple(endpoint: endpoint)
         }
     }
 
@@ -337,10 +318,8 @@ final class WorkoutSessionManager: NSObject {
 
         delegate?.workoutSession(self, didUpdateMetrics: metrics)
 
-        // The SDK engine handles streaming throttle internally based on endpoint frequency.
-        if EndpointStorage.streamEnabled {
-            let snapshot = streamEngine.tick(elapsedSeconds: elapsed)
-            _ = snapshot
+        if streamEngine.configuration.streamEnabled {
+            _ = streamEngine.tick(elapsedSeconds: elapsed)
         }
 
         tickCount += 1

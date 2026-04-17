@@ -9,7 +9,7 @@
 /* Begin PBXBuildFile section */
 		A1B2C3D4E5F6000100010001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000100010007 /* AppDelegate.swift */; };
 		A1B2C3D4E5F6000100010003 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000100010008 /* ViewController.swift */; };
-		A1B2C3D4E5F6000100010017 /* EndpointStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000100010018 /* EndpointStorage.swift */; };
+		AAAA000000000005 /* FitnessStreamUI in Frameworks */ = {isa = PBXBuildFile; productRef = AAAA000000000004 /* FitnessStreamUI */; };
 		A1B2C3D4E5F6000100010019 /* WorkoutType.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600010001001A /* WorkoutType.swift */; };
 		A1B2C3D4E5F600010001001D /* WorkoutSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600010001001C /* WorkoutSessionManager.swift */; };
 		AAAA000000000003 /* FitnessStreamCore in Frameworks */ = {isa = PBXBuildFile; productRef = AAAA000000000002 /* FitnessStreamCore */; };
@@ -18,7 +18,6 @@
 		A1B2C3D4E5F6000100010027 /* WorkoutNotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000100010026 /* WorkoutNotificationManager.swift */; };
 		A1B2C3D4E5F6000100010029 /* WatchSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000100010028 /* WatchSessionManager.swift */; };
 		A1B2C3D4E5F600010001002B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600010001002A /* Assets.xcassets */; };
-		A1B2C3D4E5F600010001002D /* StreamSettingsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600010001002C /* StreamSettingsViewController.swift */; };
 		A1B2C3D4E5F600010001002F /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600010001002E /* SceneDelegate.swift */; };
 		BEB71A062F47B6BB006B21FC /* FitnessStream Watch App Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = BEB719FC2F47B6BA006B21FC /* FitnessStream Watch App Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -52,7 +51,6 @@
 		A1B2C3D4E5F6000100010007 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000100010008 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000100010009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A1B2C3D4E5F6000100010018 /* EndpointStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EndpointStorage.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600010001001A /* WorkoutType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutType.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600010001001B /* FitnessStream.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FitnessStream.entitlements; sourceTree = "<group>"; };
 		A1B2C3D4E5F600010001001C /* WorkoutSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSessionManager.swift; sourceTree = "<group>"; };
@@ -61,7 +59,6 @@
 		A1B2C3D4E5F6000100010026 /* WorkoutNotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutNotificationManager.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000100010028 /* WatchSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSessionManager.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600010001002A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		A1B2C3D4E5F600010001002C /* StreamSettingsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamSettingsViewController.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600010001002E /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		BEB719FC2F47B6BA006B21FC /* FitnessStream Watch App Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "FitnessStream Watch App Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -76,6 +73,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AAAA000000000003 /* FitnessStreamCore in Frameworks */,
+				AAAA000000000005 /* FitnessStreamUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -94,7 +92,6 @@
 			children = (
 				A1B2C3D4E5F6000100010007 /* AppDelegate.swift */,
 				A1B2C3D4E5F600010001002E /* SceneDelegate.swift */,
-				A1B2C3D4E5F6000100010018 /* EndpointStorage.swift */,
 				A1B2C3D4E5F6000100010008 /* ViewController.swift */,
 				A1B2C3D4E5F600010001001A /* WorkoutType.swift */,
 				A1B2C3D4E5F600010001001C /* WorkoutSessionManager.swift */,
@@ -102,7 +99,6 @@
 				A1B2C3D4E5F6000100010024 /* LiveMetricsViewController.swift */,
 				A1B2C3D4E5F6000100010026 /* WorkoutNotificationManager.swift */,
 				A1B2C3D4E5F6000100010028 /* WatchSessionManager.swift */,
-				A1B2C3D4E5F600010001002C /* StreamSettingsViewController.swift */,
 				A1B2C3D4E5F600010001002A /* Assets.xcassets */,
 				A1B2C3D4E5F600010001001B /* FitnessStream.entitlements */,
 				A1B2C3D4E5F6000100010009 /* Info.plist */,
@@ -148,6 +144,7 @@
 			name = FitnessStream;
 			packageProductDependencies = (
 				AAAA000000000002 /* FitnessStreamCore */,
+				AAAA000000000004 /* FitnessStreamUI */,
 			);
 			productName = FitnessStream;
 			productReference = A1B2C3D4E5F6000100010000 /* FitnessStream.app */;
@@ -236,7 +233,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D4E5F6000100010001 /* AppDelegate.swift in Sources */,
-				A1B2C3D4E5F6000100010017 /* EndpointStorage.swift in Sources */,
 				A1B2C3D4E5F6000100010019 /* WorkoutType.swift in Sources */,
 				A1B2C3D4E5F6000100010003 /* ViewController.swift in Sources */,
 				A1B2C3D4E5F600010001001D /* WorkoutSessionManager.swift in Sources */,
@@ -244,7 +240,6 @@
 				A1B2C3D4E5F6000100010025 /* LiveMetricsViewController.swift in Sources */,
 				A1B2C3D4E5F6000100010027 /* WorkoutNotificationManager.swift in Sources */,
 				A1B2C3D4E5F6000100010029 /* WatchSessionManager.swift in Sources */,
-				A1B2C3D4E5F600010001002D /* StreamSettingsViewController.swift in Sources */,
 				A1B2C3D4E5F600010001002F /* SceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -568,7 +563,7 @@
 			repositoryURL = "https://github.com/wildemat/fitness-stream-sdk";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.1.0;
+				minimumVersion = 0.2.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -578,6 +573,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AAAA000000000001 /* XCRemoteSwiftPackageReference "fitness-stream-sdk" */;
 			productName = FitnessStreamCore;
+		};
+		AAAA000000000004 /* FitnessStreamUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AAAA000000000001 /* XCRemoteSwiftPackageReference "fitness-stream-sdk" */;
+			productName = FitnessStreamUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

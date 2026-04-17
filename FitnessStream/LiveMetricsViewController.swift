@@ -1,4 +1,7 @@
 import UIKit
+import SwiftUI
+import FitnessStreamCore
+import FitnessStreamUI
 
 private func metricLabel(size: CGFloat = 20) -> UILabel {
     let l = UILabel()
@@ -115,7 +118,7 @@ final class LiveMetricsViewController: UIViewController {
     }
 
     private func updateStreamStatus() {
-        let enabled = EndpointStorage.streamEnabled
+        let enabled = WorkoutSessionManager.sharedConfiguration.streamEnabled
         streamStatusLabel.text = enabled ? "Streaming Enabled" : "Streaming Disabled"
         streamStatusLabel.textColor = enabled ? .systemBlue : .systemRed
     }
@@ -220,12 +223,11 @@ final class LiveMetricsViewController: UIViewController {
     // MARK: - Actions
 
     @objc private func openSettings() {
-        let settings = StreamSettingsViewController()
-        settings.modalPresentationStyle = .formSheet
-        settings.onDismiss = { [weak self] in
-            self?.updateStreamStatus()
-        }
-        present(settings, animated: true)
+        let configView = StreamConfigView(engine: manager.streamEngine)
+        let hostingVC = UIHostingController(rootView: configView)
+        hostingVC.modalPresentationStyle = .formSheet
+        hostingVC.presentationController?.delegate = self
+        present(hostingVC, animated: true)
     }
 
     @objc private func pauseTapped() {
@@ -326,5 +328,11 @@ extension LiveMetricsViewController: WorkoutSessionDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.navigationController?.popViewController(animated: true)
         }
+    }
+}
+
+extension LiveMetricsViewController: UIAdaptivePresentationControllerDelegate {
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        updateStreamStatus()
     }
 }

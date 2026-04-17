@@ -1,5 +1,8 @@
 import UIKit
+import SwiftUI
 import HealthKit
+import FitnessStreamCore
+import FitnessStreamUI
 
 final class ViewController: UIViewController {
 
@@ -55,8 +58,10 @@ final class ViewController: UIViewController {
         updateStreamStatus()
     }
 
+    private let sdkConfig = WorkoutSessionManager.sharedConfiguration
+
     private func updateStreamStatus() {
-        let enabled = EndpointStorage.streamEnabled
+        let enabled = sdkConfig.streamEnabled
         streamStatusLabel.text = enabled ? "Streaming Enabled" : "Streaming Disabled"
         streamStatusLabel.textColor = enabled ? .systemBlue : .systemRed
     }
@@ -83,12 +88,26 @@ final class ViewController: UIViewController {
     }
 
     @objc private func openSettings() {
-        let settings = StreamSettingsViewController()
-        settings.modalPresentationStyle = .formSheet
-        settings.onDismiss = { [weak self] in
-            self?.updateStreamStatus()
-        }
-        present(settings, animated: true)
+        let engine = FitnessStreamEngine(
+            healthStore: HKHealthStore(),
+            configuration: sdkConfig
+        )
+        engine.register(metrics: [
+            "heart_rate", "active_energy_kcal", "distance_meters",
+            "step_count", "pace_min_per_km", "heart_rate_zone",
+            "latitude", "longitude", "elevation_meters",
+        ])
+        let configView = StreamConfigView(engine: engine)
+        let hostingVC = UIHostingController(rootView: configView)
+        hostingVC.modalPresentationStyle = .formSheet
+        hostingVC.presentationController?.delegate = self
+        present(hostingVC, animated: true)
+    }
+}
+
+extension ViewController: UIAdaptivePresentationControllerDelegate {
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        updateStreamStatus()
     }
 }
 
