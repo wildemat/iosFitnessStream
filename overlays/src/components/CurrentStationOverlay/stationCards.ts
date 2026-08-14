@@ -50,7 +50,7 @@ export const STATION_CARDS: Record<HyroxStationName, StationCard> = {
   run_2: RUN,
   sled_push:          { title: 'Sled Push',          details: '350lb - 50 meters',      defaultGoal: 180 },
   run_3: RUN,
-  sled_pull:          { title: 'Sled Pull',          details: '225lb - 50 meters',      defaultGoal: 240 },
+  sled_pull:          { title: 'Sled Pull',          details: '250lb - 50 meters',      defaultGoal: 240 },
   run_4: RUN,
   burpee_broad_jumps: { title: 'Burpee Broad Jumps', details: '80 meters',              defaultGoal: 300 },
   run_5: RUN,
@@ -60,7 +60,7 @@ export const STATION_CARDS: Record<HyroxStationName, StationCard> = {
   run_7: RUN,
   sandbag_lunges:     { title: 'Sandbag Lunges',     details: '45lb - 100 meters',      defaultGoal: 240 },
   run_8: RUN,
-  wall_balls:         { title: 'Wall Balls',         details: '100 reps - 14lb',        defaultGoal: 330 },
+  wall_balls:         { title: 'Wall Balls',         details: '20lb - 100 reps',        defaultGoal: 330 },
 };
 
 /** Run stations are reported as pace (seconds per km) rather than plain time. */
