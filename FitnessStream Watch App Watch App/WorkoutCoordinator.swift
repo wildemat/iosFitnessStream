@@ -359,6 +359,16 @@ extension WorkoutCoordinator: WCSessionDelegate {
 
         guard sentAt > lastHandledContextTimestamp else { return }
 
+        // Replayed contexts can outlive the race that produced them (e.g. the
+        // phone died mid-race). Joining commands must be fresh; the phone
+        // re-sends with a new sentAt on every advance and reachability change.
+        if command == "start" || command == "station",
+           Date().timeIntervalSince1970 - sentAt > 120 {
+            Self.log.info("Ignoring stale \(command) context (sentAt \(sentAt))")
+            lastHandledContextTimestamp = sentAt
+            return
+        }
+
         Self.log.info("Handling applicationContext command: \(command), workout: \(name)")
         lastHandledContextTimestamp = sentAt
         let hyroxPayload = context["hyrox"] as? [String: Any]
