@@ -21,6 +21,8 @@ const WIDGET_LABELS: Record<PanelKey, string> = {
   elevation: "Elevation",
   workout: "Workout",
   minimap: "Minimap",
+  station: "Station",
+  scorecard: "Scorecard",
 };
 
 export const DEFAULT_SERVER = "https://api.wildmat.dev/fitness/events";

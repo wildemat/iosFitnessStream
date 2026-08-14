@@ -1,0 +1,81 @@
+/* ─── Current station: single-line race card ─────────────────────────── */
+
+.station-overlay {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 18px 11px;
+  min-width: 420px;
+  white-space: nowrap;
+}
+
+/* ─── Station name (changes only on transition) ──────────────────────── */
+.station-overlay__name {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  letter-spacing: -0.01em;
+  animation: fade-in-up 250ms var(--ease-out) both;
+}
+
+.station-overlay__name--empty {
+  color: var(--color-text-dim);
+  font-weight: 400;
+}
+
+/* ─── Details (weights, distances, reps) ─────────────────────────────── */
+.station-overlay__details {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+}
+
+/* ─── Divider between fields ─────────────────────────────────────────── */
+.station-overlay__sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--color-border-active);
+  flex-shrink: 0;
+}
+
+/* ─── Goal ───────────────────────────────────────────────────────────── */
+.station-overlay__goal {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.station-overlay__goal-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.station-overlay__goal-value {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-pace);
+  /* Fixed width keeps the live clock from shifting when the goal changes */
+  min-width: 72px;
+}
+
+/* ─── Live station clock ─────────────────────────────────────────────── */
+.station-overlay__time {
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-time);
+  letter-spacing: -0.01em;
+  min-width: 74px;
+  text-align: right;
+  transition: color 400ms ease;
+}
+
+.station-overlay__time--over {
+  color: var(--accent-heart);
+}

@@ -16,6 +16,8 @@ import { StepsOverlay } from "../StepsOverlay/StepsOverlay";
 import { ElevationOverlay } from "../ElevationOverlay/ElevationOverlay";
 import { WorkoutTypeOverlay } from "../WorkoutTypeOverlay/WorkoutTypeOverlay";
 import { MinimapOverlay } from "../MinimapOverlay/MinimapOverlay";
+import { CurrentStationOverlay } from "../CurrentStationOverlay/CurrentStationOverlay";
+import { HyroxScorecardOverlay } from "../HyroxScorecardOverlay/HyroxScorecardOverlay";
 import "./DashboardGrid.css";
 
 export interface DashboardGridProps {
@@ -59,6 +61,12 @@ const RENDERERS: Record<PanelKey, (p: RendererProps) => React.ReactNode> = {
       zoom={p.opts.zoom || 15}
       showCoords={p.opts.showCoords}
     />
+  ),
+  station: (p) => (
+    <CurrentStationOverlay metrics={p.metrics} transparent={p.opts.transparent} />
+  ),
+  scorecard: (p) => (
+    <HyroxScorecardOverlay metrics={p.metrics} transparent={p.opts.transparent} />
   ),
 };
 

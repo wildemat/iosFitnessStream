@@ -17,6 +17,8 @@ export const PANEL_KEYS = [
   "steps",
   "elevation",
   "minimap",
+  "station",
+  "scorecard",
 ] as const;
 
 export type PanelKey = (typeof PANEL_KEYS)[number];
@@ -67,6 +69,8 @@ const BASE_DIMS_DEFAULTS: Record<PanelKey, BaseDims> = {
   steps: { w: 200, h: 130 },
   elevation: { w: 200, h: 130 },
   minimap: { w: 280, h: 250 },
+  station: { w: 460, h: 70 },
+  scorecard: { w: 300, h: 430 },
 };
 
 function buildDefaultBaseDims(): Record<PanelKey, BaseDims> {
