@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 struct ContentView: View {
 
@@ -8,17 +9,23 @@ struct ContentView: View {
         switch coordinator.workoutState {
         case .idle:
             idleView
+        case .starting:
+            startingView
         case .active, .paused:
-            workoutView
+            if coordinator.hyrox != nil {
+                HyroxRaceView()
+            } else {
+                workoutView
+            }
         }
     }
 
     // MARK: - Idle
 
     private var idleView: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             Image(systemName: "heart.circle")
-                .font(.system(size: 44))
+                .font(.system(size: 36))
                 .foregroundStyle(.gray)
 
             Text("FitnessStream")
@@ -34,6 +41,24 @@ struct ContentView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+
+            Button {
+                coordinator.requestStartHyrox()
+            } label: {
+                Text("Start Hyrox")
+                    .font(.system(size: 15, weight: .semibold))
+            }
+            .tint(.yellow)
+            .disabled(!coordinator.isPhoneReachable)
+        }
+    }
+
+    private var startingView: some View {
+        VStack(spacing: 10) {
+            ProgressView()
+            Text("Starting on iPhone\u{2026}")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 

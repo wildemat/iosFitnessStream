@@ -11,6 +11,7 @@ protocol WorkoutSessionDelegate: AnyObject {
     func workoutSession(_ manager: WorkoutSessionManager, didChangeState state: WorkoutState)
     func workoutSession(_ manager: WorkoutSessionManager, didFailWith error: Error)
     func workoutSession(_ manager: WorkoutSessionManager, didSaveWorkout success: Bool, error: Error?)
+    func workoutSessionDidAdvanceHyroxStation(_ manager: WorkoutSessionManager)
 }
 
 final class WorkoutSessionManager: NSObject {
@@ -48,11 +49,20 @@ final class WorkoutSessionManager: NSObject {
         workoutType.displayName == "Test"
     }
 
+    // MARK: - Hyrox race tracking
+
+    let hyroxTracker: HyroxRaceTracker?
+
+    var isHyrox: Bool { hyroxTracker != nil }
+
     /// Shared configuration — the SDK's persisted state that StreamConfigView also reads/writes.
     static let sharedConfiguration = StreamConfiguration()
 
     init(workoutType: WorkoutType) {
         self.workoutType = workoutType
+        self.hyroxTracker = workoutType.displayName == Hyrox.workoutDisplayName
+            ? HyroxRaceTracker(plan: HyroxPlanStore.load())
+            : nil
         self.streamEngine = FitnessStreamEngine(
             healthStore: HKHealthStore(),
             configuration: Self.sharedConfiguration
@@ -78,6 +88,16 @@ final class WorkoutSessionManager: NSObject {
             "longitude",
             "elevation_meters",
         ])
+
+        if isHyrox {
+            // Custom metrics must be registered before the schema resolves and
+            // force-toggled on: registerCustom never seeds metricToggles, and
+            // un-toggled metrics are silently dropped from the payload.
+            for (identifier, valueType) in HyroxRaceTracker.metricDescriptors {
+                streamEngine.registerCustom(identifier: identifier, valueType: valueType)
+                Self.sharedConfiguration.metricToggles[identifier] = true
+            }
+        }
 
         streamEngine.refreshEndpoint()
         streamEngine.collector.watchProvidedMetrics = watchProvidedMetrics
@@ -138,7 +158,18 @@ final class WorkoutSessionManager: NSObject {
 
         startUpdateTimer()
         notificationManager.postWorkoutActive(name: workoutType.displayName, elapsed: 0)
-        watchSession.sendWorkoutCommand("start", workoutName: workoutType.displayName)
+
+        if let tracker = hyroxTracker {
+            tracker.start(at: now)
+            pushHyroxMetricValues(at: now)
+            watchSession.sendWorkoutCommand(
+                "start",
+                workoutName: workoutType.displayName,
+                extra: ["hyrox": tracker.watchPayload()]
+            )
+        } else {
+            watchSession.sendWorkoutCommand("start", workoutName: workoutType.displayName)
+        }
 
         state = .running
         delegate?.workoutSession(self, didChangeState: state)
@@ -188,8 +219,94 @@ final class WorkoutSessionManager: NSObject {
             finalizeCurrentSegment { [weak self] in
                 self?.saveWorkoutToHealthKit()
             }
+        } else if let tracker = hyroxTracker {
+            if let split = tracker.finish(at: endDate ?? Date()) {
+                addHyroxSegment(for: split) { [weak self] in
+                    self?.saveWorkoutToHealthKit()
+                }
+            } else {
+                saveWorkoutToHealthKit()
+            }
         } else {
             saveWorkoutToHealthKit()
+        }
+    }
+
+    // MARK: - Hyrox stations
+
+    /// Advance the race to `targetIndex` (defaults to the next station).
+    /// Idempotent — duplicate requests from watch retries are no-ops.
+    func advanceHyroxStation(to targetIndex: Int? = nil) {
+        guard let tracker = hyroxTracker, state == .running else { return }
+        let now = Date()
+        let target = targetIndex ?? tracker.currentIndex + 1
+
+        guard let split = tracker.advance(to: target, at: now) else { return }
+
+        addHyroxSegment(for: split, completion: nil)
+        pushHyroxMetricValues(at: now)
+
+        watchSession.sendWorkoutCommand(
+            "station",
+            workoutName: workoutType.displayName,
+            extra: ["hyrox": tracker.watchPayload()]
+        )
+
+        delegate?.workoutSessionDidAdvanceHyroxStation(self)
+    }
+
+    private func pushHyroxMetricValues(at now: Date) {
+        guard let tracker = hyroxTracker else { return }
+        for (identifier, value) in tracker.metricValues(at: now) {
+            streamEngine.setCustomValue(value, for: identifier)
+        }
+    }
+
+    /// Record the completed station as an HKWorkoutActivity + segment event,
+    /// mirroring the Test workout's segment pattern.
+    private func addHyroxSegment(for split: HyroxRaceTracker.Split, completion: (() -> Void)?) {
+        guard let builder = workoutBuilder else {
+            completion?()
+            return
+        }
+
+        let isRun = Hyrox.station(for: split.apiName)?.isRun ?? false
+        let config = HKWorkoutConfiguration()
+        config.activityType = isRun ? .running : .functionalStrengthTraining
+        config.locationType = .outdoor
+
+        let metadata: [String: Any] = [
+            "station_name": split.apiName,
+            "station_custom_name": split.customName,
+            "station_goal_seconds": NSNumber(value: split.goalSeconds),
+            "station_actual_seconds": NSNumber(value: split.actualSeconds),
+        ]
+
+        let activity = HKWorkoutActivity(
+            workoutConfiguration: config,
+            start: split.startDate,
+            end: split.endDate,
+            metadata: metadata
+        )
+        let event = HKWorkoutEvent(
+            type: .segment,
+            dateInterval: DateInterval(start: split.startDate, end: split.endDate),
+            metadata: metadata
+        )
+
+        let group = DispatchGroup()
+        group.enter()
+        builder.addWorkoutActivity(activity) { _, error in
+            if let error { print("[Hyrox] Failed to add activity: \(error)") }
+            group.leave()
+        }
+        group.enter()
+        builder.addWorkoutEvents([event]) { _, error in
+            if let error { print("[Hyrox] Failed to add event: \(error)") }
+            group.leave()
+        }
+        group.notify(queue: .main) {
+            completion?()
         }
     }
 
@@ -318,6 +435,10 @@ final class WorkoutSessionManager: NSObject {
 
         delegate?.workoutSession(self, didUpdateMetrics: metrics)
 
+        if isHyrox {
+            pushHyroxMetricValues(at: Date())
+        }
+
         if streamEngine.configuration.streamEnabled {
             _ = streamEngine.tick(elapsedSeconds: elapsed)
         }
@@ -421,6 +542,17 @@ extension WorkoutSessionManager: WatchSessionDelegate {
         if !reachable {
             watchProvidedMetrics.removeAll()
             streamEngine.collector.watchProvidedMetrics.removeAll()
+        } else if let tracker = hyroxTracker, state == .running {
+            // Re-sync race state after a connectivity gap.
+            watchSession.sendWorkoutCommand(
+                "station",
+                workoutName: workoutType.displayName,
+                extra: ["hyrox": tracker.watchPayload()]
+            )
         }
+    }
+
+    func watchSession(_ manager: WatchSessionManager, didRequestAdvanceToStation targetIndex: Int) {
+        advanceHyroxStation(to: targetIndex)
     }
 }

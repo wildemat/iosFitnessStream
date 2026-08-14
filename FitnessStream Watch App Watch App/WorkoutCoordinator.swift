@@ -5,7 +5,7 @@ import os.log
 import WatchConnectivity
 
 enum WatchWorkoutState {
-    case idle, active, paused
+    case idle, starting, active, paused
 }
 
 final class WorkoutCoordinator: NSObject, ObservableObject {
@@ -20,6 +20,7 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
     @Published var paceMinPerKm: Double = 0
     @Published var elapsedSeconds: TimeInterval = 0
     @Published var isPhoneReachable = false
+    @Published var hyrox: HyroxWatchState?
 
     private static let log = Logger(subsystem: "FitnessStream", category: "WorkoutCoordinator")
 
@@ -90,7 +91,7 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
     // MARK: - Workout lifecycle
 
     private func startWorkout(name: String) {
-        guard workoutState == .idle else { return }
+        guard workoutState == .idle || workoutState == .starting else { return }
 
         let activityType = Self.activityType(for: name)
         currentActivityType = activityType
@@ -160,6 +161,75 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
         paceMinPerKm = 0
         elapsedSeconds = 0
         workoutName = ""
+        hyrox = nil
+    }
+
+    // MARK: - Hyrox
+
+    /// Ask the phone to start the Hyrox workout (the phone owns the plan and
+    /// streaming; it commands the watch back with the race state).
+    func requestStartHyrox() {
+        guard workoutState == .idle else { return }
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else { return }
+
+        workoutState = .starting
+        WCSession.default.sendMessage(
+            ["request": "startWorkout", "workoutName": "Hyrox"],
+            replyHandler: nil
+        ) { [weak self] error in
+            Self.log.error("startWorkout request failed: \(error.localizedDescription)")
+            DispatchQueue.main.async {
+                if self?.workoutState == .starting { self?.workoutState = .idle }
+            }
+        }
+
+        // If the phone never answers, drop back to idle so the button isn't stuck.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            if self?.workoutState == .starting { self?.workoutState = .idle }
+        }
+    }
+
+    /// Advance to the next station: apply locally for instant feedback, then
+    /// tell the phone. The phone's authoritative "station" command reconciles.
+    func advanceStation() {
+        guard workoutState == .active, var state = hyrox else { return }
+        guard let target = state.advanceLocally(at: Date()) else { return }
+        hyrox = state
+
+        sendAdvance(targetIndex: target, attempt: 0)
+    }
+
+    private func sendAdvance(targetIndex: Int, attempt: Int) {
+        guard attempt < 5 else {
+            Self.log.error("advanceStation \(targetIndex): retries exhausted")
+            return
+        }
+        guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.sendAdvance(targetIndex: targetIndex, attempt: attempt + 1)
+            }
+            return
+        }
+        WCSession.default.sendMessage(
+            ["request": "advanceStation", "targetIndex": targetIndex],
+            replyHandler: nil
+        ) { [weak self] error in
+            Self.log.error("advanceStation send failed: \(error.localizedDescription)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                self?.sendAdvance(targetIndex: targetIndex, attempt: attempt + 1)
+            }
+        }
+    }
+
+    /// Apply race state from the phone. Ignores regressions to an older
+    /// station so replayed contexts can't yank the display backwards.
+    private func applyHyroxPayload(_ payload: [String: Any]) {
+        guard let incoming = HyroxWatchState.from(payload: payload) else { return }
+        if let current = hyrox,
+           incoming.index < current.index || (current.isFinished && !incoming.isFinished) {
+            return
+        }
+        hyrox = incoming
     }
 
     // MARK: - Timer
@@ -264,9 +334,16 @@ extension WorkoutCoordinator: WCSessionDelegate {
         guard let command = message["command"] as? String,
               let name = message["workoutName"] as? String else { return }
         Self.log.info("Handling command: \(command), workout: \(name)")
+        let hyroxPayload = message["hyrox"] as? [String: Any]
         DispatchQueue.main.async {
             switch command {
-            case "start": self.startWorkout(name: name)
+            case "start":
+                self.startWorkout(name: name)
+                if let hyroxPayload { self.applyHyroxPayload(hyroxPayload) }
+            case "station":
+                // Mid-race sync: auto-join if the workout started phone-side only.
+                if self.workoutState == .idle { self.startWorkout(name: name) }
+                if let hyroxPayload { self.applyHyroxPayload(hyroxPayload) }
             case "pause": self.pauseWorkout()
             case "resume": self.resumeWorkout()
             case "end": self.endWorkout()
@@ -284,13 +361,18 @@ extension WorkoutCoordinator: WCSessionDelegate {
 
         Self.log.info("Handling applicationContext command: \(command), workout: \(name)")
         lastHandledContextTimestamp = sentAt
+        let hyroxPayload = context["hyrox"] as? [String: Any]
 
         DispatchQueue.main.async {
             switch command {
             case "start":
-                if self.workoutState == .idle {
+                if self.workoutState == .idle || self.workoutState == .starting {
                     self.startWorkout(name: name)
                 }
+                if let hyroxPayload { self.applyHyroxPayload(hyroxPayload) }
+            case "station":
+                if self.workoutState == .idle { self.startWorkout(name: name) }
+                if let hyroxPayload { self.applyHyroxPayload(hyroxPayload) }
             case "end":
                 if self.workoutState != .idle {
                     self.endWorkout()

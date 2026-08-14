@@ -29,6 +29,23 @@ final class LiveMetricsViewController: UIViewController {
     private let locationLabel = metricLabel(size: 13)
     private let elevationLabel = metricLabel()
 
+    // MARK: - Hyrox UI
+
+    private let stationLabel = metricLabel()
+    private let stationTimeLabel = metricLabel()
+    private let stationGoalLabel = metricLabel()
+
+    private let nextStationButton: UIButton = {
+        let b = UIButton(type: .system)
+        b.setTitle("Next Station", for: .normal)
+        b.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        b.setTitleColor(.white, for: .normal)
+        b.backgroundColor = .systemBlue
+        b.layer.cornerRadius = 12
+        b.translatesAutoresizingMaskIntoConstraints = false
+        return b
+    }()
+
     private let pauseButton: UIButton = {
         let b = UIButton(type: .system)
         b.setTitle("Pause", for: .normal)
@@ -126,7 +143,13 @@ final class LiveMetricsViewController: UIViewController {
     // MARK: - Layout
 
     private func buildLayout() {
-        let rows: [(String, UILabel)] = [
+        var rows: [(String, UILabel)] = []
+        if manager.isHyrox {
+            rows.append(("Station", stationLabel))
+            rows.append(("Station Time", stationTimeLabel))
+            rows.append(("Station Goal", stationGoalLabel))
+        }
+        rows += [
             ("Heart Rate",  hrValueLabel),
             ("HR Zone",     hrZoneLabel),
             ("Energy",      energyLabel),
@@ -150,8 +173,14 @@ final class LiveMetricsViewController: UIViewController {
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
 
-        let buttonStack = UIStackView(arrangedSubviews: [pauseButton, endButton])
-        buttonStack.axis = .horizontal
+        var buttons: [UIView] = [pauseButton, endButton]
+        if manager.isHyrox {
+            buttons.insert(nextStationButton, at: 0)
+            nextStationButton.addTarget(self, action: #selector(nextStationTapped), for: .touchUpInside)
+            nextStationButton.isHidden = true
+        }
+        let buttonStack = UIStackView(arrangedSubviews: buttons)
+        buttonStack.axis = manager.isHyrox ? .vertical : .horizontal
         buttonStack.spacing = 16
         buttonStack.distribution = .fillEqually
         buttonStack.translatesAutoresizingMaskIntoConstraints = false
@@ -184,6 +213,9 @@ final class LiveMetricsViewController: UIViewController {
             buttonStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             pauseButton.heightAnchor.constraint(equalToConstant: 50),
             endButton.heightAnchor.constraint(equalToConstant: 50),
+        ] + (manager.isHyrox ? [
+            nextStationButton.heightAnchor.constraint(equalToConstant: 50),
+        ] : []) + [
 
             statusLabel.topAnchor.constraint(equalTo: buttonStack.bottomAnchor, constant: 8),
             statusLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
@@ -230,6 +262,10 @@ final class LiveMetricsViewController: UIViewController {
         present(hostingVC, animated: true)
     }
 
+    @objc private func nextStationTapped() {
+        manager.advanceHyroxStation()
+    }
+
     @objc private func pauseTapped() {
         if manager.state == .running {
             manager.pauseWorkout()
@@ -268,6 +304,37 @@ final class LiveMetricsViewController: UIViewController {
         } else {
             locationLabel.text = "--"
         }
+
+        updateHyroxUI()
+    }
+
+    private func updateHyroxUI() {
+        guard let tracker = manager.hyroxTracker else { return }
+
+        if tracker.isFinished {
+            stationLabel.text = "Finished 🏁"
+            stationTimeLabel.text = "--"
+            stationGoalLabel.text = "--"
+            nextStationButton.isHidden = true
+            return
+        }
+
+        guard let station = tracker.currentStation else { return }
+        let now = Date()
+        stationLabel.text = "\(tracker.currentIndex + 1)/\(tracker.plan.count)  \(station.customName)"
+        stationTimeLabel.text = formatSeconds(tracker.stationSeconds(at: now))
+        stationGoalLabel.text = station.isRun
+            ? "\(formatSeconds(station.goalSeconds)) /km"
+            : formatSeconds(station.goalSeconds)
+        nextStationButton.setTitle(
+            tracker.nextStation.map { "Next: \($0.customName)" } ?? "Finish Race",
+            for: .normal
+        )
+    }
+
+    private func formatSeconds(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds)
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 
     private func formatDistance(_ meters: Double) -> String {
@@ -297,6 +364,10 @@ extension LiveMetricsViewController: WorkoutSessionDelegate {
             statusLabel.text = "Workout active"
             pauseButton.isHidden = false
             endButton.isHidden = false
+            if manager.isHyrox {
+                nextStationButton.isHidden = false
+                updateHyroxUI()
+            }
             pauseButton.setTitle("Pause", for: .normal)
             pauseButton.backgroundColor = .darkGray
         case .paused:
@@ -317,6 +388,10 @@ extension LiveMetricsViewController: WorkoutSessionDelegate {
         pauseButton.isHidden = true
         endButton.isHidden = true
         navigationItem.hidesBackButton = false
+    }
+
+    func workoutSessionDidAdvanceHyroxStation(_ manager: WorkoutSessionManager) {
+        updateHyroxUI()
     }
 
     func workoutSession(_ manager: WorkoutSessionManager, didSaveWorkout success: Bool, error: Error?) {
