@@ -241,7 +241,8 @@ final class WorkoutSessionManager: NSObject {
         let now = Date()
         let target = targetIndex ?? tracker.currentIndex + 1
 
-        guard let split = tracker.advance(to: target, at: now) else { return }
+        guard let split = tracker.advance(to: target, at: now, distanceMeters: metrics.distanceMeters ?? 0)
+        else { return }
 
         addHyroxSegment(for: split, completion: nil)
         pushHyroxMetricValues(at: now)
@@ -257,8 +258,14 @@ final class WorkoutSessionManager: NSObject {
 
     private func pushHyroxMetricValues(at now: Date) {
         guard let tracker = hyroxTracker else { return }
-        for (identifier, value) in tracker.metricValues(at: now) {
+        let values = tracker.metricValues(at: now, distanceMeters: metrics.distanceMeters ?? 0)
+        for (identifier, value) in values {
             streamEngine.setCustomValue(value, for: identifier)
+        }
+        // The custom store retains last-set values, so absent metrics must be
+        // cleared or a finished run's pace would stream through the next station.
+        if values["station_pace_min_per_km"] == nil {
+            streamEngine.clearCustomValue(for: "station_pace_min_per_km")
         }
     }
 

@@ -28,6 +28,7 @@ export interface WorkoutMetrics {
   station_name?: string;       // api name, e.g. "sled_pull"
   station_custom_name?: string;
   station_index?: number;      // 0-based position in the race order
+  station_pace_min_per_km?: number; // pace over the current run segment only; absent off-run
   station_splits?: Record<string, StationSplit>; // completed stations only
 }
 

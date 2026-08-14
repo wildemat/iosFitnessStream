@@ -19,6 +19,7 @@ final class HyroxRaceTracker {
     private(set) var currentIndex = 0
     private(set) var raceStartDate: Date?
     private(set) var stationStartDate: Date?
+    private(set) var stationStartDistanceMeters: Double = 0
     private(set) var splits: [Split] = []
     private(set) var isFinished = false
 
@@ -37,6 +38,7 @@ final class HyroxRaceTracker {
     func start(at date: Date) {
         raceStartDate = date
         stationStartDate = date
+        stationStartDistanceMeters = 0
         currentIndex = 0
         splits = []
         isFinished = false
@@ -58,7 +60,7 @@ final class HyroxRaceTracker {
     /// (watch retries, duplicate messages) are ignored. Advancing past the
     /// last station finishes the race. Returns the completed split, if any.
     @discardableResult
-    func advance(to targetIndex: Int, at now: Date) -> Split? {
+    func advance(to targetIndex: Int, at now: Date, distanceMeters: Double = 0) -> Split? {
         guard !isFinished,
               targetIndex == currentIndex + 1,
               let station = currentStation,
@@ -80,6 +82,7 @@ final class HyroxRaceTracker {
         } else {
             currentIndex = targetIndex
             stationStartDate = now
+            stationStartDistanceMeters = distanceMeters
         }
         return split
     }
@@ -112,10 +115,23 @@ final class HyroxRaceTracker {
         ("station_name", .string),
         ("station_custom_name", .string),
         ("station_index", .int),
+        ("station_pace_min_per_km", .double),
         ("station_splits", .object),
     ]
 
-    func metricValues(at now: Date) -> [String: MetricValue] {
+    /// Pace over the current station only (min/km), so run segments are not
+    /// polluted by earlier stations. Needs a little distance and time before
+    /// it stabilises; nil until then.
+    func stationPaceMinPerKm(at now: Date, distanceMeters: Double) -> Double? {
+        guard let station = currentStation, station.isRun else { return nil }
+        let deltaMeters = distanceMeters - stationStartDistanceMeters
+        let seconds = stationSeconds(at: now)
+        guard deltaMeters >= 25, seconds >= 5 else { return nil }
+        let pace = (seconds / 60.0) / (deltaMeters / 1000.0)
+        return pace.isFinite ? pace : nil
+    }
+
+    func metricValues(at now: Date, distanceMeters: Double = 0) -> [String: MetricValue] {
         // After the final advance the last station's values stay in place so
         // the overlay keeps a stable end-of-race card.
         let station = currentStation ?? plan.last
@@ -129,6 +145,9 @@ final class HyroxRaceTracker {
             values["station_goal_time"] = .double(station.goalSeconds)
             values["station_name"] = .string(station.apiName)
             values["station_custom_name"] = .string(station.customName)
+        }
+        if let pace = stationPaceMinPerKm(at: now, distanceMeters: distanceMeters) {
+            values["station_pace_min_per_km"] = .double(pace)
         }
         return values
     }

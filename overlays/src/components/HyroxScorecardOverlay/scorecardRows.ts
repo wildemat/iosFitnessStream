@@ -66,7 +66,13 @@ export function deriveScorecardRows(
 
     let actualSeconds: number | null = split?.actual ?? null;
     if (actualSeconds == null && isCurrent) {
-      actualSeconds = liveStationSeconds ?? metrics?.station_time ?? null;
+      // A live run row compares pace against pace; the ticking clock is only
+      // a stand-in until the wire has enough distance to report one.
+      const livePace =
+        isRunStation(station) && metrics?.station_pace_min_per_km != null
+          ? metrics.station_pace_min_per_km * 60
+          : null;
+      actualSeconds = livePace ?? liveStationSeconds ?? metrics?.station_time ?? null;
     }
 
     return { station, label, goalSeconds, actualSeconds, state, isRun: isRunStation(station) };

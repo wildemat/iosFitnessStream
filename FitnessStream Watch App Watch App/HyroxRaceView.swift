@@ -44,10 +44,12 @@ struct HyroxRaceView: View {
                 .foregroundStyle(.yellow)
                 .monospacedDigit()
 
-            Text(formatTime(stationSeconds(state)))
+            Text(actualText(state))
                 .font(.system(size: 34, weight: .bold, design: .rounded))
                 .foregroundStyle(Self.lightGreen)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
 
             Text(formatTime(raceSeconds(state)))
                 .font(.system(size: 18, weight: .semibold, design: .rounded))
@@ -114,6 +116,20 @@ struct HyroxRaceView: View {
     /// Station clock, recomputed on every elapsedSeconds tick.
     private func stationSeconds(_ state: HyroxWatchState) -> TimeInterval {
         max(0, Date().timeIntervalSince(state.stationStartedAt))
+    }
+
+    /// The green "actual" value: current-segment pace for runs (this run only,
+    /// never a race-wide average), station clock everywhere else. Falls back
+    /// to the clock until enough of the run has accumulated to trust the pace.
+    private func actualText(_ state: HyroxWatchState) -> String {
+        let seconds = stationSeconds(state)
+        guard state.currentStation?.isRun == true else { return formatTime(seconds) }
+
+        let deltaMeters = coordinator.distanceMeters - coordinator.hyroxStationStartDistance
+        guard deltaMeters >= 25, seconds >= 5 else { return formatTime(seconds) }
+        let pace = (seconds / 60.0) / (deltaMeters / 1000.0)
+        guard pace.isFinite, pace > 0 else { return formatTime(seconds) }
+        return "\(formatTime(pace * 60)) /km"
     }
 
     /// Total race clock from the phone-authoritative race start; falls back to

@@ -128,6 +128,7 @@ extension HyroxCustomizeViewController: UITableViewDataSource {
                 updated.goalSeconds = goal
             }
             self.plan[indexPath.section] = updated
+            HyroxPlanStore.save(self.plan)
         }
         return cell
     }

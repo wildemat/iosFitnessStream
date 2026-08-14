@@ -1,7 +1,7 @@
 import type { WorkoutMetrics } from '../../types/metrics';
 import { OverlayWrapper } from '../shared/OverlayWrapper';
 import { useTickingSeconds } from '../../hooks/useTickingSeconds';
-import { formatDuration, formatStationValue, getStationCard } from './stationCards';
+import { formatDuration, formatStationValue, getStationCard, isRunStation } from './stationCards';
 import './CurrentStationOverlay.css';
 
 export interface CurrentStationOverlayProps {
@@ -25,7 +25,15 @@ export function CurrentStationOverlay({ metrics, transparent = false }: CurrentS
   const goal = metrics?.station_goal_time ?? card.defaultGoal ?? null;
 
   const liveSeconds = useTickingSeconds(hasData ? metrics?.station_time ?? 0 : null);
-  const overGoal = hasData && goal != null && liveSeconds > goal;
+
+  // Run segments compare pace against pace: the live slot shows the pace over
+  // this run only (from the wire), holding the ticking clock until it exists.
+  const livePaceSeconds =
+    stationName != null && isRunStation(stationName) && metrics?.station_pace_min_per_km != null
+      ? metrics.station_pace_min_per_km * 60
+      : null;
+  const liveValue = livePaceSeconds ?? liveSeconds;
+  const overGoal = hasData && goal != null && liveValue > goal;
 
   return (
     <OverlayWrapper hasData={hasData}>
@@ -53,7 +61,11 @@ export function CurrentStationOverlay({ metrics, transparent = false }: CurrentS
         <span className="station-overlay__sep" aria-hidden="true" />
 
         <span className={`station-overlay__time${overGoal ? ' station-overlay__time--over' : ''}`}>
-          {hasData ? formatDuration(liveSeconds) : '0:00'}
+          {hasData
+            ? livePaceSeconds != null
+              ? formatStationValue(stationName, livePaceSeconds)
+              : formatDuration(liveSeconds)
+            : '0:00'}
         </span>
       </div>
     </OverlayWrapper>

@@ -22,6 +22,10 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
     @Published var isPhoneReachable = false
     @Published var hyrox: HyroxWatchState?
 
+    /// Watch-local distance at the moment the current station began, so run
+    /// pace covers only the segment in progress (never a race-wide average).
+    @Published var hyroxStationStartDistance: Double = 0
+
     private static let log = Logger(subsystem: "FitnessStream", category: "WorkoutCoordinator")
 
     private let healthStore = HKHealthStore()
@@ -195,6 +199,7 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
         guard workoutState == .active, var state = hyrox else { return }
         guard let target = state.advanceLocally(at: Date()) else { return }
         hyrox = state
+        hyroxStationStartDistance = distanceMeters
 
         sendAdvance(targetIndex: target, attempt: 0)
     }
@@ -228,6 +233,9 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
         if let current = hyrox,
            incoming.index < current.index || (current.isFinished && !incoming.isFinished) {
             return
+        }
+        if incoming.index != hyrox?.index {
+            hyroxStationStartDistance = distanceMeters
         }
         hyrox = incoming
     }

@@ -118,7 +118,7 @@ function tickHyrox() {
 
 function hyroxFields() {
   const station = HYROX_STATIONS[stationIndex];
-  return {
+  const fields = {
     total_time: round1(totalTime),
     station_time: round1(stationTime),
     station_goal_time: station.goal,
@@ -127,6 +127,12 @@ function hyroxFields() {
     station_index: stationIndex,
     station_splits: stationSplits,
   };
+  // Run segments report current-segment pace (min/km) once a few seconds in,
+  // mirroring the app's distance-gated behaviour.
+  if (station.api.startsWith('run_') && stationTime >= 5) {
+    fields.station_pace_min_per_km = round1(station.goal / 60 + rand(-0.4, 0.6));
+  }
+  return fields;
 }
 
 function buildPayload() {
