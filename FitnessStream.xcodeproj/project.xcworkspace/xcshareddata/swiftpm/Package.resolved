@@ -1,0 +1,15 @@
+{
+  "originHash" : "62042dc013feaef31afc60bbe7fe7886030011b3726c1309ea8e27c80b416faa",
+  "pins" : [
+    {
+      "identity" : "fitness-stream-sdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/wildemat/fitness-stream-sdk",
+      "state" : {
+        "revision" : "df4232f8053868d05916c1dd7c05aecd04ffe8b9",
+        "version" : "0.2.0"
+      }
+    }
+  ],
+  "version" : 3
+}

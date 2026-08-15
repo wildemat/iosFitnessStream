@@ -1,5 +1,8 @@
 import UIKit
+import SwiftUI
 import HealthKit
+import FitnessStreamCore
+import FitnessStreamUI
 
 final class ViewController: UIViewController {
 
@@ -44,6 +47,24 @@ final class ViewController: UIViewController {
         tableView.dataSource = self
         tableView.delegate = self
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "WorkoutCell")
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(watchRequestedStart(_:)),
+            name: .watchRequestedWorkoutStart,
+            object: nil
+        )
+    }
+
+    /// Watch asked to start a workout: push the live screen (which auto-starts)
+    /// unless one is already active.
+    @objc private func watchRequestedStart(_ note: Notification) {
+        guard let name = note.userInfo?["workoutName"] as? String,
+              let type = WorkoutType.all.first(where: { $0.displayName == name }),
+              let nav = navigationController,
+              !nav.viewControllers.contains(where: { $0 is LiveMetricsViewController })
+        else { return }
+        nav.pushViewController(LiveMetricsViewController(workoutType: type), animated: false)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -55,8 +76,10 @@ final class ViewController: UIViewController {
         updateStreamStatus()
     }
 
+    private let sdkConfig = WorkoutSessionManager.sharedConfiguration
+
     private func updateStreamStatus() {
-        let enabled = EndpointStorage.streamEnabled
+        let enabled = sdkConfig.streamEnabled
         streamStatusLabel.text = enabled ? "Streaming Enabled" : "Streaming Disabled"
         streamStatusLabel.textColor = enabled ? .systemBlue : .systemRed
     }
@@ -83,12 +106,26 @@ final class ViewController: UIViewController {
     }
 
     @objc private func openSettings() {
-        let settings = StreamSettingsViewController()
-        settings.modalPresentationStyle = .formSheet
-        settings.onDismiss = { [weak self] in
-            self?.updateStreamStatus()
-        }
-        present(settings, animated: true)
+        let engine = FitnessStreamEngine(
+            healthStore: HKHealthStore(),
+            configuration: sdkConfig
+        )
+        engine.register(metrics: [
+            "heart_rate", "active_energy_kcal", "distance_meters",
+            "step_count", "pace_min_per_km", "heart_rate_zone",
+            "latitude", "longitude", "elevation_meters",
+        ])
+        let configView = StreamConfigView(engine: engine)
+        let hostingVC = UIHostingController(rootView: configView)
+        hostingVC.modalPresentationStyle = .formSheet
+        hostingVC.presentationController?.delegate = self
+        present(hostingVC, animated: true)
+    }
+}
+
+extension ViewController: UIAdaptivePresentationControllerDelegate {
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        updateStreamStatus()
     }
 }
 
@@ -111,7 +148,11 @@ extension ViewController: UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         let selected = workoutTypes[indexPath.row]
-        let vc = LiveMetricsViewController(workoutType: selected)
-        navigationController?.pushViewController(vc, animated: true)
+        if selected.displayName == Hyrox.workoutDisplayName {
+            navigationController?.pushViewController(HyroxCustomizeViewController(), animated: true)
+        } else {
+            let vc = LiveMetricsViewController(workoutType: selected)
+            navigationController?.pushViewController(vc, animated: true)
+        }
     }
 }

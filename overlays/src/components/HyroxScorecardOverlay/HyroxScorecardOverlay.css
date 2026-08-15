@@ -1,0 +1,115 @@
+/* ─── Hyrox scorecard: station / goal / actual ───────────────────────── */
+
+.scorecard {
+  padding: 12px 14px 12px;
+  min-width: 288px;
+}
+
+/* Shared 3-column track — header, rows and total all align to it */
+.scorecard__head,
+.scorecard__row {
+  display: grid;
+  grid-template-columns: 1fr 78px 78px;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* ─── Header ─────────────────────────────────────────────────────────── */
+.scorecard__head {
+  padding-bottom: 6px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--color-border-active);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.scorecard__col-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Rows ───────────────────────────────────────────────────────────── */
+.scorecard__row {
+  padding: 2px 0;
+  font-size: 12px;
+  line-height: 1.35;
+  border-radius: var(--radius-sm);
+  transition: background 400ms ease, color 400ms ease;
+}
+
+.scorecard__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scorecard__goal {
+  color: var(--color-text-secondary);
+}
+
+.scorecard__actual {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.scorecard__actual--under {
+  color: var(--accent-pace);
+}
+
+.scorecard__actual--over {
+  color: var(--accent-heart);
+}
+
+/* ─── Row states ─────────────────────────────────────────────────────── */
+.scorecard__row--done .scorecard__label {
+  color: var(--color-text-secondary);
+}
+
+.scorecard__row--upcoming .scorecard__label,
+.scorecard__row--upcoming .scorecard__goal,
+.scorecard__row--upcoming .scorecard__actual {
+  color: var(--color-text-dim);
+}
+
+.scorecard__row--current {
+  background: color-mix(in srgb, var(--accent-time) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent-time);
+}
+
+/* Indent the label rather than the row so the value columns stay aligned */
+.scorecard__row--current .scorecard__label {
+  padding-left: 6px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.scorecard__row--current .scorecard__actual {
+  color: var(--accent-time);
+}
+
+/* ─── Total ──────────────────────────────────────────────────────────── */
+.scorecard__total {
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px solid var(--color-border-active);
+  font-size: 13px;
+}
+
+.scorecard__total .scorecard__label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.scorecard__total .scorecard__actual {
+  font-size: 15px;
+}
+
+.scorecard__total--final .scorecard__label {
+  color: var(--accent-time);
+}

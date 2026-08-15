@@ -4,6 +4,12 @@ import os.log
 protocol WatchSessionDelegate: AnyObject {
     func watchSession(_ manager: WatchSessionManager, didReceiveMetrics metrics: [String: Double])
     func watchSession(_ manager: WatchSessionManager, didChangeReachability reachable: Bool)
+    func watchSession(_ manager: WatchSessionManager, didRequestAdvanceToStation targetIndex: Int)
+}
+
+extension Notification.Name {
+    /// Watch asked the phone to start a workout; userInfo["workoutName"] carries the type.
+    static let watchRequestedWorkoutStart = Notification.Name("watchRequestedWorkoutStart")
 }
 
 final class WatchSessionManager: NSObject {
@@ -16,7 +22,7 @@ final class WatchSessionManager: NSObject {
 
     private static let log = Logger(subsystem: "FitnessStream", category: "WatchSession")
 
-    private var pendingCommand: (command: String, workoutName: String)?
+    private var pendingCommand: (command: String, workoutName: String, extra: [String: Any])?
     private var retryTimer: Timer?
     private var retryCount = 0
     private static let maxRetries = 5
@@ -33,19 +39,20 @@ final class WatchSessionManager: NSObject {
         session.activate()
     }
 
-    func sendWorkoutCommand(_ command: String, workoutName: String) {
+    func sendWorkoutCommand(_ command: String, workoutName: String, extra: [String: Any] = [:]) {
         retryTimer?.invalidate()
         retryCount = 0
 
-        let context: [String: Any] = [
+        var context: [String: Any] = [
             "command": command,
             "workoutName": workoutName,
             "sentAt": Date().timeIntervalSince1970,
         ]
+        context.merge(extra) { _, new in new }
         try? WCSession.default.updateApplicationContext(context)
         Self.log.info("Updated applicationContext: \(command) / \(workoutName)")
 
-        pendingCommand = (command, workoutName)
+        pendingCommand = (command, workoutName, extra)
         attemptSendMessage()
     }
 
@@ -64,10 +71,11 @@ final class WatchSessionManager: NSObject {
             return
         }
 
-        let message: [String: Any] = [
+        var message: [String: Any] = [
             "command": pending.command,
             "workoutName": pending.workoutName,
         ]
+        message.merge(pending.extra) { _, new in new }
 
         WCSession.default.sendMessage(message, replyHandler: { [weak self] _ in
             Self.log.info("Watch confirmed: \(pending.command)")
@@ -145,6 +153,8 @@ extension WatchSessionManager: WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        if handleRequest(message) { return }
+
         let metricKeys = ["heartRate", "activeEnergyKcal", "distanceMeters", "stepCount", "paceMinPerKm"]
         var parsed: [String: Double] = [:]
         for key in metricKeys {
@@ -159,5 +169,42 @@ extension WatchSessionManager: WCSessionDelegate {
             guard let self else { return }
             self.delegate?.watchSession(self, didReceiveMetrics: parsed)
         }
+    }
+
+    func session(
+        _ session: WCSession,
+        didReceiveMessage message: [String: Any],
+        replyHandler: @escaping ([String: Any]) -> Void
+    ) {
+        let handled = handleRequest(message)
+        replyHandler(["received": handled])
+    }
+
+    /// Watch-initiated requests: start a workout, advance the hyrox station.
+    private func handleRequest(_ message: [String: Any]) -> Bool {
+        guard let request = message["request"] as? String else { return false }
+
+        switch request {
+        case "startWorkout":
+            let name = message["workoutName"] as? String ?? ""
+            Self.log.info("Watch requested workout start: \(name)")
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: .watchRequestedWorkoutStart,
+                    object: nil,
+                    userInfo: ["workoutName": name]
+                )
+            }
+        case "advanceStation":
+            guard let target = message["targetIndex"] as? Int else { return true }
+            Self.log.info("Watch requested advance to station \(target)")
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.delegate?.watchSession(self, didRequestAdvanceToStation: target)
+            }
+        default:
+            return false
+        }
+        return true
     }
 }

@@ -1,5 +1,6 @@
 import HealthKit
 import CoreLocation
+import FitnessStreamCore
 
 enum WorkoutState {
     case notStarted, running, paused, ended
@@ -10,6 +11,7 @@ protocol WorkoutSessionDelegate: AnyObject {
     func workoutSession(_ manager: WorkoutSessionManager, didChangeState state: WorkoutState)
     func workoutSession(_ manager: WorkoutSessionManager, didFailWith error: Error)
     func workoutSession(_ manager: WorkoutSessionManager, didSaveWorkout success: Bool, error: Error?)
+    func workoutSessionDidAdvanceHyroxStation(_ manager: WorkoutSessionManager)
 }
 
 final class WorkoutSessionManager: NSObject {
@@ -26,19 +28,15 @@ final class WorkoutSessionManager: NSObject {
     private var startDate: Date?
     private var endDate: Date?
 
-    private var heartRateQuery: HKAnchoredObjectQuery?
-    private var energyQuery: HKAnchoredObjectQuery?
-    private var distanceQuery: HKAnchoredObjectQuery?
+    /// SDK streaming engine — handles metric collection, schema, and transport.
+    let streamEngine: FitnessStreamEngine
 
-    private let locationManager = LocationManager()
-    let streamClient = StreamClient()
     private var updateTimer: Timer?
 
     private let notificationManager = WorkoutNotificationManager.shared
     private let watchSession = WatchSessionManager.shared
 
     /// Tracks which metric fields are currently being provided by the Apple Watch.
-    /// iPhone HealthKit queries skip updating any field in this set.
     private var watchProvidedMetrics: Set<String> = []
 
     // MARK: - Test workout segment tracking
@@ -51,13 +49,58 @@ final class WorkoutSessionManager: NSObject {
         workoutType.displayName == "Test"
     }
 
+    // MARK: - Hyrox race tracking
+
+    let hyroxTracker: HyroxRaceTracker?
+
+    var isHyrox: Bool { hyroxTracker != nil }
+
+    /// Shared configuration — the SDK's persisted state that StreamConfigView also reads/writes.
+    static let sharedConfiguration = StreamConfiguration()
+
     init(workoutType: WorkoutType) {
         self.workoutType = workoutType
+        self.hyroxTracker = workoutType.displayName == Hyrox.workoutDisplayName
+            ? HyroxRaceTracker(plan: HyroxPlanStore.load())
+            : nil
+        self.streamEngine = FitnessStreamEngine(
+            healthStore: HKHealthStore(),
+            configuration: Self.sharedConfiguration
+        )
+
         super.init()
-        locationManager.delegate = self
+
+        setupStreamEngine()
         watchSession.delegate = self
         metrics.workoutType = workoutType.displayName
         notificationManager.requestAuthorization()
+    }
+
+    private func setupStreamEngine() {
+        streamEngine.register(metrics: [
+            "heart_rate",
+            "active_energy_kcal",
+            workoutType.activityType == .cycling ? "distance_cycling_meters" : "distance_meters",
+            "step_count",
+            "pace_min_per_km",
+            "heart_rate_zone",
+            "latitude",
+            "longitude",
+            "elevation_meters",
+        ])
+
+        if isHyrox {
+            // Custom metrics must be registered before the schema resolves and
+            // force-toggled on: registerCustom never seeds metricToggles, and
+            // un-toggled metrics are silently dropped from the payload.
+            for (identifier, valueType) in HyroxRaceTracker.metricDescriptors {
+                streamEngine.registerCustom(identifier: identifier, valueType: valueType)
+                Self.sharedConfiguration.metricToggles[identifier] = true
+            }
+        }
+
+        streamEngine.refreshEndpoint()
+        streamEngine.collector.watchProvidedMetrics = watchProvidedMetrics
     }
 
     // MARK: - Authorization
@@ -105,12 +148,28 @@ final class WorkoutSessionManager: NSObject {
         workoutBuilder?.beginCollection(withStart: now) { _, _ in }
 
         watchProvidedMetrics.removeAll()
-        startQueries()
-        locationManager.requestAuthorization()
-        locationManager.start()
+        streamEngine.collector.watchProvidedMetrics = watchProvidedMetrics
+
+        streamEngine.refreshEndpoint()
+
+        if streamEngine.configuration.streamEnabled {
+            streamEngine.startStreaming(workoutType: workoutType.displayName, startDate: now)
+        }
+
         startUpdateTimer()
         notificationManager.postWorkoutActive(name: workoutType.displayName, elapsed: 0)
-        watchSession.sendWorkoutCommand("start", workoutName: workoutType.displayName)
+
+        if let tracker = hyroxTracker {
+            tracker.start(at: now)
+            pushHyroxMetricValues(at: now)
+            watchSession.sendWorkoutCommand(
+                "start",
+                workoutName: workoutType.displayName,
+                extra: ["hyrox": tracker.watchPayload()]
+            )
+        } else {
+            watchSession.sendWorkoutCommand("start", workoutName: workoutType.displayName)
+        }
 
         state = .running
         delegate?.workoutSession(self, didChangeState: state)
@@ -126,7 +185,7 @@ final class WorkoutSessionManager: NSObject {
 
     func pauseWorkout() {
         session?.pause()
-        locationManager.stop()
+        streamEngine.pauseStreaming()
         updateTimer?.invalidate()
         watchSession.sendWorkoutCommand("pause", workoutName: workoutType.displayName)
         state = .paused
@@ -135,7 +194,7 @@ final class WorkoutSessionManager: NSObject {
 
     func resumeWorkout() {
         session?.resume()
-        locationManager.start()
+        streamEngine.resumeStreaming()
         startUpdateTimer()
         watchSession.sendWorkoutCommand("resume", workoutName: workoutType.displayName)
         state = .running
@@ -144,8 +203,7 @@ final class WorkoutSessionManager: NSObject {
 
     func endWorkout() {
         session?.end()
-        locationManager.stop()
-        stopQueries()
+        streamEngine.stopStreaming()
         updateTimer?.invalidate()
         notificationManager.removeWorkoutNotification()
         watchSession.sendWorkoutCommand("end", workoutName: workoutType.displayName)
@@ -161,8 +219,101 @@ final class WorkoutSessionManager: NSObject {
             finalizeCurrentSegment { [weak self] in
                 self?.saveWorkoutToHealthKit()
             }
+        } else if let tracker = hyroxTracker {
+            if let split = tracker.finish(at: endDate ?? Date()) {
+                addHyroxSegment(for: split) { [weak self] in
+                    self?.saveWorkoutToHealthKit()
+                }
+            } else {
+                saveWorkoutToHealthKit()
+            }
         } else {
             saveWorkoutToHealthKit()
+        }
+    }
+
+    // MARK: - Hyrox stations
+
+    /// Advance the race to `targetIndex` (defaults to the next station).
+    /// Idempotent — duplicate requests from watch retries are no-ops.
+    func advanceHyroxStation(to targetIndex: Int? = nil) {
+        guard let tracker = hyroxTracker, state == .running else { return }
+        let now = Date()
+        let target = targetIndex ?? tracker.currentIndex + 1
+
+        guard let split = tracker.advance(to: target, at: now, distanceMeters: metrics.distanceMeters ?? 0)
+        else { return }
+
+        addHyroxSegment(for: split, completion: nil)
+        pushHyroxMetricValues(at: now)
+
+        watchSession.sendWorkoutCommand(
+            "station",
+            workoutName: workoutType.displayName,
+            extra: ["hyrox": tracker.watchPayload()]
+        )
+
+        delegate?.workoutSessionDidAdvanceHyroxStation(self)
+    }
+
+    private func pushHyroxMetricValues(at now: Date) {
+        guard let tracker = hyroxTracker else { return }
+        let values = tracker.metricValues(at: now, distanceMeters: metrics.distanceMeters ?? 0)
+        for (identifier, value) in values {
+            streamEngine.setCustomValue(value, for: identifier)
+        }
+        // The custom store retains last-set values, so absent metrics must be
+        // cleared or a finished run's pace would stream through the next station.
+        if values["station_pace_min_per_km"] == nil {
+            streamEngine.clearCustomValue(for: "station_pace_min_per_km")
+        }
+    }
+
+    /// Record the completed station as an HKWorkoutActivity + segment event,
+    /// mirroring the Test workout's segment pattern.
+    private func addHyroxSegment(for split: HyroxRaceTracker.Split, completion: (() -> Void)?) {
+        guard let builder = workoutBuilder else {
+            completion?()
+            return
+        }
+
+        let isRun = Hyrox.station(for: split.apiName)?.isRun ?? false
+        let config = HKWorkoutConfiguration()
+        config.activityType = isRun ? .running : .functionalStrengthTraining
+        config.locationType = .outdoor
+
+        let metadata: [String: Any] = [
+            "station_name": split.apiName,
+            "station_custom_name": split.customName,
+            "station_goal_seconds": NSNumber(value: split.goalSeconds),
+            "station_actual_seconds": NSNumber(value: split.actualSeconds),
+        ]
+
+        let activity = HKWorkoutActivity(
+            workoutConfiguration: config,
+            start: split.startDate,
+            end: split.endDate,
+            metadata: metadata
+        )
+        let event = HKWorkoutEvent(
+            type: .segment,
+            dateInterval: DateInterval(start: split.startDate, end: split.endDate),
+            metadata: metadata
+        )
+
+        let group = DispatchGroup()
+        group.enter()
+        builder.addWorkoutActivity(activity) { _, error in
+            if let error { print("[Hyrox] Failed to add activity: \(error)") }
+            group.leave()
+        }
+        group.enter()
+        builder.addWorkoutEvents([event]) { _, error in
+            if let error { print("[Hyrox] Failed to add event: \(error)") }
+            group.leave()
+        }
+        group.notify(queue: .main) {
+            completion?()
         }
     }
 
@@ -278,19 +429,25 @@ final class WorkoutSessionManager: NSObject {
     }
 
     private var tickCount = 0
-    private var lastStreamTime: Date = .distantPast
 
     private func tick() {
         guard let start = startDate else { return }
-        metrics.elapsedSeconds = Date().timeIntervalSince(start)
+        let elapsed = Date().timeIntervalSince(start)
+        metrics.elapsedSeconds = elapsed
         metrics.timestamp = Date()
+
+        // Sync SDK-collected values back into the legacy WorkoutMetrics struct
+        // so the UI and watch still get updates via the existing delegate path.
+        syncMetricsFromEngine()
+
         delegate?.workoutSession(self, didUpdateMetrics: metrics)
 
-        let now = Date()
-        if EndpointStorage.streamEnabled,
-           now.timeIntervalSince(lastStreamTime) >= EndpointStorage.writeFrequency {
-            streamClient.send(filteredMetrics())
-            lastStreamTime = now
+        if isHyrox {
+            pushHyroxMetricValues(at: Date())
+        }
+
+        if streamEngine.configuration.streamEnabled {
+            _ = streamEngine.tick(elapsedSeconds: elapsed)
         }
 
         tickCount += 1
@@ -302,126 +459,35 @@ final class WorkoutSessionManager: NSObject {
         }
     }
 
-    private func filteredMetrics() -> WorkoutMetrics {
-        var m = metrics
-        if !EndpointStorage.heartRateEnabled { m.heartRate = nil }
-        if !EndpointStorage.heartRateZoneEnabled { m.heartRateZone = nil }
-        if !EndpointStorage.activeEnergyEnabled { m.activeEnergyKcal = nil }
-        if !EndpointStorage.distanceEnabled { m.distanceMeters = nil }
-        if !EndpointStorage.paceEnabled { m.paceMinPerKm = nil }
-        if !EndpointStorage.stepCountEnabled { m.stepCount = nil }
-        if !EndpointStorage.locationEnabled { m.latitude = nil; m.longitude = nil }
-        if !EndpointStorage.elevationEnabled { m.elevationMeters = nil }
-        return m
-    }
+    /// Pull values from the SDK collector back into the legacy WorkoutMetrics for UI display.
+    private func syncMetricsFromEngine() {
+        let values = streamEngine.collector.currentValues()
+        let locationValues = streamEngine.locationCollector.currentValues()
 
-    // MARK: - HealthKit queries
-
-    private func startQueries() {
-        heartRateQuery = makeLatestValueQuery(
-            type: HKQuantityType(.heartRate),
-            unit: .count().unitDivided(by: .minute())
-        ) { [weak self] value in
-            guard self?.watchProvidedMetrics.contains("heartRate") != true else { return }
-            self?.metrics.heartRate = value
-            self?.metrics.heartRateZone = Self.zone(forBpm: value)
+        if case .double(let v)? = values["heart_rate"] {
+            metrics.heartRate = v
+            metrics.heartRateZone = ComputedMetrics.heartRateZone(bpm: v)
         }
-
-        energyQuery = makeCumulativeQuery(
-            type: HKQuantityType(.activeEnergyBurned),
-            unit: .kilocalorie()
-        ) { [weak self] total in
-            guard self?.watchProvidedMetrics.contains("activeEnergyKcal") != true else { return }
-            self?.metrics.activeEnergyKcal = total
+        if case .double(let v)? = values["active_energy_kcal"] {
+            metrics.activeEnergyKcal = v
         }
-
-        let distanceType: HKQuantityType = workoutType.activityType == .cycling
-            ? HKQuantityType(.distanceCycling)
-            : HKQuantityType(.distanceWalkingRunning)
-        distanceQuery = makeCumulativeQuery(
-            type: distanceType,
-            unit: .meter()
-        ) { [weak self] total in
-            guard self?.watchProvidedMetrics.contains("distanceMeters") != true else { return }
-            self?.metrics.distanceMeters = total
-            if let elapsed = self?.metrics.elapsedSeconds, elapsed > 0, total > 0 {
-                self?.metrics.paceMinPerKm = (elapsed / 60.0) / (total / 1000.0)
+        if case .double(let v)? = values["distance_meters"] ?? values["distance_cycling_meters"] {
+            metrics.distanceMeters = v
+            if metrics.elapsedSeconds > 0, v > 0 {
+                metrics.paceMinPerKm = (metrics.elapsedSeconds / 60.0) / (v / 1000.0)
             }
         }
-    }
-
-    private func stopQueries() {
-        [heartRateQuery, energyQuery, distanceQuery].compactMap { $0 }.forEach {
-            healthStore.stop($0)
+        if case .int(let v)? = values["step_count"] {
+            metrics.stepCount = v
         }
-    }
-
-    /// Query that reports the most recent sample value (heart rate, etc.)
-    private func makeLatestValueQuery(
-        type: HKQuantityType,
-        unit: HKUnit,
-        handler: @escaping (Double) -> Void
-    ) -> HKAnchoredObjectQuery {
-        let predicate = HKQuery.predicateForSamples(
-            withStart: startDate, end: nil, options: .strictStartDate)
-        let query = HKAnchoredObjectQuery(
-            type: type, predicate: predicate, anchor: nil, limit: HKObjectQueryNoLimit
-        ) { _, samples, _, _, _ in
-            guard let quantitySamples = samples as? [HKQuantitySample],
-                  let latest = quantitySamples.last else { return }
-            let value = latest.quantity.doubleValue(for: unit)
-            DispatchQueue.main.async { handler(value) }
+        if case .double(let v)? = locationValues["latitude"] {
+            metrics.latitude = v
         }
-        query.updateHandler = { _, samples, _, _, _ in
-            guard let quantitySamples = samples as? [HKQuantitySample],
-                  let latest = quantitySamples.last else { return }
-            let value = latest.quantity.doubleValue(for: unit)
-            DispatchQueue.main.async { handler(value) }
+        if case .double(let v)? = locationValues["longitude"] {
+            metrics.longitude = v
         }
-        healthStore.execute(query)
-        return query
-    }
-
-    /// Query that sums all samples across batches (energy, distance, etc.)
-    private func makeCumulativeQuery(
-        type: HKQuantityType,
-        unit: HKUnit,
-        handler: @escaping (Double) -> Void
-    ) -> HKAnchoredObjectQuery {
-        var runningTotal: Double = 0
-        let predicate = HKQuery.predicateForSamples(
-            withStart: startDate, end: nil, options: .strictStartDate)
-        let accumulate: ([HKSample]?) -> Void = { samples in
-            guard let quantitySamples = samples as? [HKQuantitySample],
-                  !quantitySamples.isEmpty else { return }
-            let batchSum = quantitySamples.reduce(0.0) {
-                $0 + $1.quantity.doubleValue(for: unit)
-            }
-            runningTotal += batchSum
-            let total = runningTotal
-            DispatchQueue.main.async { handler(total) }
-        }
-        let query = HKAnchoredObjectQuery(
-            type: type, predicate: predicate, anchor: nil, limit: HKObjectQueryNoLimit
-        ) { _, samples, _, _, _ in
-            accumulate(samples)
-        }
-        query.updateHandler = { _, samples, _, _, _ in
-            accumulate(samples)
-        }
-        healthStore.execute(query)
-        return query
-    }
-
-    // MARK: - Heart rate zones (5 zones based on typical max HR ~190)
-
-    private static func zone(forBpm bpm: Double) -> Int {
-        switch bpm {
-        case ..<104: return 1
-        case 104..<123: return 2
-        case 123..<142: return 3
-        case 142..<161: return 4
-        default: return 5
+        if case .double(let v)? = locationValues["elevation_meters"] {
+            metrics.elevationMeters = v
         }
     }
 }
@@ -444,46 +510,56 @@ extension WorkoutSessionManager: HKWorkoutSessionDelegate {
     }
 }
 
-// MARK: - LocationManagerDelegate
-
-extension WorkoutSessionManager: LocationManagerDelegate {
-    func locationManager(_ manager: LocationManager, didUpdate location: CLLocation) {
-        metrics.latitude = location.coordinate.latitude
-        metrics.longitude = location.coordinate.longitude
-        metrics.elevationMeters = location.altitude
-    }
-}
-
 // MARK: - WatchSessionDelegate
 
 extension WorkoutSessionManager: WatchSessionDelegate {
     func watchSession(_ manager: WatchSessionManager, didReceiveMetrics watchMetrics: [String: Double]) {
         if let hr = watchMetrics["heartRate"] {
             metrics.heartRate = hr
-            metrics.heartRateZone = Self.zone(forBpm: hr)
-            watchProvidedMetrics.insert("heartRate")
+            metrics.heartRateZone = ComputedMetrics.heartRateZone(bpm: hr)
+            watchProvidedMetrics.insert("heart_rate")
+            streamEngine.collector.watchProvidedMetrics.insert("heart_rate")
+            streamEngine.collector.setValue(.double(hr), for: "heart_rate")
         }
         if let energy = watchMetrics["activeEnergyKcal"] {
             metrics.activeEnergyKcal = energy
-            watchProvidedMetrics.insert("activeEnergyKcal")
+            watchProvidedMetrics.insert("active_energy_kcal")
+            streamEngine.collector.watchProvidedMetrics.insert("active_energy_kcal")
+            streamEngine.collector.setValue(.double(energy), for: "active_energy_kcal")
         }
         if let distance = watchMetrics["distanceMeters"] {
             metrics.distanceMeters = distance
-            watchProvidedMetrics.insert("distanceMeters")
+            watchProvidedMetrics.insert("distance_meters")
+            streamEngine.collector.watchProvidedMetrics.insert("distance_meters")
+            streamEngine.collector.setValue(.double(distance), for: "distance_meters")
         }
         if let pace = watchMetrics["paceMinPerKm"], pace.isFinite {
             metrics.paceMinPerKm = pace
-            watchProvidedMetrics.insert("paceMinPerKm")
+            watchProvidedMetrics.insert("pace_min_per_km")
         }
         if let steps = watchMetrics["stepCount"] {
             metrics.stepCount = Int(steps)
-            watchProvidedMetrics.insert("stepCount")
+            watchProvidedMetrics.insert("step_count")
+            streamEngine.collector.watchProvidedMetrics.insert("step_count")
+            streamEngine.collector.setValue(.int(Int(steps)), for: "step_count")
         }
     }
 
     func watchSession(_ manager: WatchSessionManager, didChangeReachability reachable: Bool) {
         if !reachable {
             watchProvidedMetrics.removeAll()
+            streamEngine.collector.watchProvidedMetrics.removeAll()
+        } else if let tracker = hyroxTracker, state == .running {
+            // Re-sync race state after a connectivity gap.
+            watchSession.sendWorkoutCommand(
+                "station",
+                workoutName: workoutType.displayName,
+                extra: ["hyrox": tracker.watchPayload()]
+            )
         }
+    }
+
+    func watchSession(_ manager: WatchSessionManager, didRequestAdvanceToStation targetIndex: Int) {
+        advanceHyroxStation(to: targetIndex)
     }
 }
