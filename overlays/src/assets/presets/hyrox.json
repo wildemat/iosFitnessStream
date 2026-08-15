@@ -1,0 +1,158 @@
+{
+    "enabledWidgets": [
+        "heartrate",
+        "elapsed",
+        "pace",
+        "steps",
+        "minimap",
+        "station",
+        "scorecard"
+    ],
+    "widgetOptions": {
+        "workout": {
+            "theme": "lofi",
+            "transparent": false,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "heartrate": {
+            "theme": "lofi",
+            "transparent": false,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "elapsed": {
+            "theme": "lofi",
+            "transparent": true,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "pace": {
+            "theme": "lofi",
+            "transparent": false,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "distance": {
+            "theme": "lofi",
+            "transparent": false,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "calories": {
+            "theme": "lofi",
+            "transparent": false,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "steps": {
+            "theme": "lofi",
+            "transparent": true,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "elevation": {
+            "theme": "lofi",
+            "transparent": false,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "minimap": {
+            "theme": "lofi",
+            "transparent": true,
+            "opacity": 1,
+            "zoom": 16,
+            "showCoords": false
+        },
+        "station": {
+            "theme": "lofi",
+            "transparent": false,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        },
+        "scorecard": {
+            "theme": "lofi",
+            "transparent": false,
+            "opacity": 1,
+            "zoom": 0,
+            "showCoords": false
+        }
+    },
+    "panels": {
+        "workout": {
+            "x": -9999,
+            "y": -9999,
+            "w": 0,
+            "h": 0
+        },
+        "heartrate": {
+            "x": 1216,
+            "y": 435,
+            "w": 218.14285714285714,
+            "h": 152.70000000000002
+        },
+        "elapsed": {
+            "x": 6.66666666666697,
+            "y": 6,
+            "w": 199.923076923077,
+            "h": 129.95000000000005
+        },
+        "pace": {
+            "x": 1192.3333333333335,
+            "y": 7,
+            "w": 264.6153846153846,
+            "h": 172
+        },
+        "distance": {
+            "x": -9999,
+            "y": -9999,
+            "w": 0,
+            "h": 0
+        },
+        "calories": {
+            "x": -9999,
+            "y": -9999,
+            "w": 0,
+            "h": 0
+        },
+        "steps": {
+            "x": 1238,
+            "y": 209,
+            "w": 207.92307692307696,
+            "h": 135.15000000000003
+        },
+        "elevation": {
+            "x": -9999,
+            "y": -9999,
+            "w": 0,
+            "h": 0
+        },
+        "minimap": {
+            "x": 1195.333333333333,
+            "y": 643,
+            "w": 248.52000000000004,
+            "h": 221.89285714285717
+        },
+        "station": {
+            "x": 456.3333333333335,
+            "y": 10,
+            "w": 464.6666666666667,
+            "h": 271
+        },
+        "scorecard": {
+            "x": 8,
+            "y": 435,
+            "w": 305.06976744186045,
+            "h": 437.2666666666666
+        }
+    }
+}
