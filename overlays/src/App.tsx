@@ -1,15 +1,30 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import { useMetricsStream } from "./hooks/useMetricsStream";
 import { DashboardGrid } from "./components/DashboardGrid/DashboardGrid";
 import { ControlBar, DEFAULT_SERVER } from "./components/ControlBar/ControlBar";
 import { useLayoutStore } from "./store/useLayoutStore";
 import { loadPresetJson } from "./utils/presets";
+import {
+  readKeyFromLocation,
+  readServerFromLocation,
+  withApiKey,
+} from "./utils/streamUrl";
 
 export default function App() {
-  const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER);
+  const [serverUrl, setServerUrl] = useState(
+    () => readServerFromLocation(window.location) ?? DEFAULT_SERVER,
+  );
   const [delayMs, setDelayMs] = useState(0);
   const [listening, setListening] = useState(true);
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem("overlays_api_key") ?? "");
+  // An OBS browser source runs on its own CEF profile with empty localStorage,
+  // so a key saved in a normal browser never reaches it. The location takes
+  // precedence to keep the OBS source URL fully self-describing.
+  const [apiKey, setApiKey] = useState(
+    () =>
+      readKeyFromLocation(window.location) ??
+      localStorage.getItem("overlays_api_key") ??
+      "",
+  );
 
   useEffect(() => {
     const name = new URLSearchParams(window.location.search).get("preset");
@@ -29,7 +44,10 @@ export default function App() {
     }
   }, []);
 
-  const effectiveUrl = apiKey ? `${serverUrl}?key=${apiKey}` : serverUrl;
+  const effectiveUrl = useMemo(
+    () => withApiKey(serverUrl, apiKey),
+    [serverUrl, apiKey],
+  );
   const { metrics } = useMetricsStream(effectiveUrl, listening, delayMs);
 
   return (

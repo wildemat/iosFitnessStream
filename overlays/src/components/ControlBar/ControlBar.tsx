@@ -7,6 +7,12 @@ import {
 import { ImportModal } from "../ImportModal/ImportModal";
 import { ExportModal } from "../ExportModal/ExportModal";
 import { listPresetNames, loadPresetJson } from "../../utils/presets";
+import {
+  useConnectionState,
+  useHasMetrics,
+  useIsStale,
+} from "../../hooks/useMetricsStream";
+import { describeConnection } from "../../utils/connectionStatus";
 import "./ControlBar.css";
 
 const PRESET_NAMES = listPresetNames();
@@ -61,6 +67,11 @@ export const ControlBar = ({
   const importState = useLayoutStore((s) => s.importState);
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+
+  const connection = useConnectionState();
+  const isStale = useIsStale();
+  const hasMetrics = useHasMetrics();
+  const status = describeConnection(connection, isStale, hasMetrics);
 
   const handlePresetChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const name = e.target.value;
@@ -133,6 +144,12 @@ export const ControlBar = ({
           >
             {listening ? "● Live" : "○ Stopped"}
           </button>
+          <span
+            className={`control-bar__status control-bar__status--${status.tone}`}
+            title={status.detail}
+          >
+            {status.label}
+          </span>
           <input
             className="control-bar__input"
             type="text"

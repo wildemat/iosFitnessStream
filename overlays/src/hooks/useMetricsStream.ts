@@ -7,14 +7,29 @@ interface BufferedEvent {
   receivedAt: number;
 }
 
+/**
+ * Transport-level state of the SSE connection, independent of whether any
+ * metrics have arrived. `EventSource` cannot expose an HTTP status, so a
+ * rejected key and an unreachable host both land in `unreachable` — but that
+ * is still distinct from a connection that opened and is simply idle.
+ */
+export type ConnectionState =
+  | "idle"
+  | "connecting"
+  | "open"
+  | "reconnecting"
+  | "unreachable";
+
 interface MetricsState {
   metrics: WorkoutMetrics | null;
   isStale: boolean;
+  connection: ConnectionState;
 }
 
 export const metricsStore = createStore<MetricsState>(() => ({
   metrics: null,
   isStale: false,
+  connection: "idle",
 }));
 
 // ── Module-level stream engine ──
@@ -27,6 +42,7 @@ let isListening = false;
 let source: EventSource | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let alive = false;
+let hasOpened = false;
 
 const buffer: BufferedEvent[] = [];
 let bufferCursor = 0;
@@ -47,6 +63,12 @@ function clearStalenessTimers() {
   staleTimer = undefined;
   clearTimeout(disableTimer);
   disableTimer = undefined;
+}
+
+function setConnection(connection: ConnectionState) {
+  if (metricsStore.getState().connection !== connection) {
+    metricsStore.setState({ connection });
+  }
 }
 
 function publishMetrics(data: WorkoutMetrics) {
@@ -94,7 +116,17 @@ function handleMetrics(data: WorkoutMetrics) {
 
 function connect() {
   if (!alive) return;
+  // A retry keeps whatever failure state it inherited: flipping back to
+  // "connecting" every 3 s would read as progress where there is none.
+  if (metricsStore.getState().connection === "idle") {
+    setConnection("connecting");
+  }
   source = new EventSource(activeUrl);
+
+  source.onopen = () => {
+    hasOpened = true;
+    setConnection("open");
+  };
 
   source.addEventListener("metrics", (e: MessageEvent) => {
     try {
@@ -106,17 +138,21 @@ function connect() {
 
   source.onerror = () => {
     source?.close();
-    if (alive) retryTimer = setTimeout(connect, 3000);
+    if (!alive) return;
+    setConnection(hasOpened ? "reconnecting" : "unreachable");
+    retryTimer = setTimeout(connect, 3000);
   };
 }
 
 function stopConnection() {
   alive = false;
+  hasOpened = false;
   source?.close();
   source = null;
   clearTimeout(retryTimer);
   retryTimer = undefined;
   clearStalenessTimers();
+  setConnection("idle");
   // Clear last-known value so a reconnect can't resurrect data from a previous
   // session if the stale timer fires before any new event arrives.
   lastGoodMetrics = null;
@@ -177,6 +213,7 @@ function configure(url: string, delayMs: number, listening: boolean) {
 export interface MetricsStreamResult {
   metrics: WorkoutMetrics | null;
   isStale: boolean;
+  connection: ConnectionState;
 }
 
 /**
@@ -202,7 +239,8 @@ export function useMetricsStream(
 
   const metrics = useStore(metricsStore, (s) => s.metrics);
   const isStale = useStore(metricsStore, (s) => s.isStale);
-  return { metrics, isStale };
+  const connection = useStore(metricsStore, (s) => s.connection);
+  return { metrics, isStale, connection };
 }
 
 /**
@@ -213,12 +251,32 @@ export function useIsStale(): boolean {
   return useStore(metricsStore, (s) => s.isStale);
 }
 
+/** Transport state of the SSE connection, for status display. */
+export function useConnectionState(): ConnectionState {
+  return useStore(metricsStore, (s) => s.connection);
+}
+
+/** Whether any metrics have been received on the current connection. */
+export function useHasMetrics(): boolean {
+  return useStore(metricsStore, (s) => s.metrics !== null);
+}
+
 // ── Test helpers (not used in production code) ──────────────────────────────
 /** @internal Exposed for unit tests only. Simulates receiving a new data event. */
 export { publishMetrics as _publishMetrics };
 /** @internal Exposed for unit tests only. Resets all module-level state. */
 export function _resetForTests() {
-  clearStalenessTimers();
-  lastGoodMetrics = null;
-  metricsStore.setState({ metrics: null, isStale: false });
+  stopConnection();
+  stopPlayback();
+  isListening = false;
+  activeUrl = "";
+  activeDelayMs = 0;
+  buffer.length = 0;
+  bufferCursor = 0;
+  metricsStore.setState({ metrics: null, isStale: false, connection: "idle" });
 }
+/** @internal Exposed for unit tests only. Drives the connect/open/error cycle. */
+export const _stream = {
+  configure,
+  stopConnection,
+};

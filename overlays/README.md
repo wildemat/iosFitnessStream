@@ -4,46 +4,55 @@ Real-time workout metric overlays for OBS / streaming, powered by a React + Vite
 
 ## URL Parameters
 
-All parameters are passed as query strings on the overlay URL (default `http://localhost:5173/`).
+Each parameter may be passed either as a query string or in the hash fragment
+(`#key=…`); the hash wins when both are present. Values set here take
+precedence over anything saved in the browser.
 
-| Parameter     | Type    | Default                         | Description                                                                                              |
-| ------------- | ------- | ------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `overlay`     | string  | _(none — shows full dashboard)_ | Which single overlay to display. See values below.                                                       |
-| `server`      | string  | `http://localhost:8080/events`  | SSE endpoint URL. Point this at your Mac's IP when the phone and OBS are on different machines.          |
-| `zoom`        | number  | _(map default)_                 | Leaflet map zoom level for the `minimap` overlay.                                                        |
-| `transparent` | boolean | `false`                         | Set to `true` to remove the card background and border, leaving content floating directly on the stream. |
+| Parameter | Type   | Default                                   | Description                                                                                     |
+| --------- | ------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `server`  | string | `https://api.wildmat.dev/fitness/events`  | SSE endpoint URL. Point this at your Mac's IP when the phone and OBS are on different machines. |
+| `key`     | string | _(falls back to `localStorage`)_          | API key for the SSE endpoint. Prefer `#key=…` — see below.                                      |
+| `preset`  | string | _(last saved layout)_                     | Widget layout to load: `full`, `minimal`, `running`, `streaming`.                               |
 
-### `overlay` values
-
-| Value       | Overlay                          |
-| ----------- | -------------------------------- |
-| `heartrate` | Heart rate (BPM)                 |
-| `elapsed`   | Elapsed workout time             |
-| `pace`      | Current pace                     |
-| `distance`  | Distance covered                 |
-| `calories`  | Active calories burned           |
-| `steps`     | Step count                       |
-| `elevation` | Elevation gain                   |
-| `workout`   | Workout type indicator           |
-| `minimap`   | Live route map (supports `zoom`) |
-
-Omit `overlay` entirely to get the full 3x3 dashboard grid.
+Which widgets appear, and where, is otherwise controlled from the control bar
+and persisted per browser profile — use `preset` to pin a layout instead.
 
 ### Examples
 
 ```
-# Full dashboard
-http://localhost:5173/
+# Full dashboard against the local server
+http://localhost:5173/?server=http://localhost:8080/events
 
-# Single heart-rate widget
-http://localhost:5173/?overlay=heartrate
-
-# Transparent heart-rate widget (no card chrome)
-http://localhost:5173/?overlay=heartrate&transparent=true
-
-# Minimap zoomed to street level, pointed at a remote server
-http://localhost:5173/?overlay=minimap&zoom=17&server=http://192.168.1.42:8080/events
+# Running layout against the hosted endpoint, key kept out of the query string
+https://fitness.wildmat.dev/?preset=running#key=YOUR_KEY
 ```
+
+## Using it as an OBS browser source
+
+An OBS browser source runs on its own Chromium profile, so nothing saved in
+your everyday browser — API key, widget layout — is visible to it. A key held
+only in `localStorage` yields a page that renders but never receives metrics:
+the SSE request is rejected and `EventSource` retries silently.
+
+Put the configuration in the URL instead:
+
+```
+https://fitness.wildmat.dev/?preset=streaming#key=YOUR_KEY
+```
+
+`#key=…` is preferred over `?key=…`: a fragment is never sent to the overlay
+host or leaked through a `Referer` header. The metrics API still receives the
+key on the SSE request itself, since `EventSource` cannot send headers.
+
+The control bar shows connection status, which distinguishes the failure modes
+that otherwise look identical:
+
+| Status             | Meaning                                                            |
+| ------------------ | ------------------------------------------------------------------ |
+| `No connection`    | The stream never opened — bad key, wrong URL, or unreachable host. |
+| `Waiting for data` | Connected; no metrics yet. Start the workout on the phone.          |
+| `Signal lost`      | Connected, but nothing for 20 s. Last known values are held.        |
+| `Receiving`        | Live.                                                               |
 
 ## Storybook
 
