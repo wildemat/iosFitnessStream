@@ -112,10 +112,17 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
 
         session?.delegate = self
         builder?.delegate = self
-        builder?.dataSource = HKLiveWorkoutDataSource(
+        let dataSource = HKLiveWorkoutDataSource(
             healthStore: healthStore,
             workoutConfiguration: config
         )
+        // The data source only auto-collects types typical for the activity;
+        // HIIT/other would skip distance, which run-segment pace depends on.
+        dataSource.enableCollection(for: HKQuantityType(.heartRate), predicate: nil)
+        dataSource.enableCollection(for: HKQuantityType(.activeEnergyBurned), predicate: nil)
+        dataSource.enableCollection(for: distanceTypeFor(activityType), predicate: nil)
+        dataSource.enableCollection(for: HKQuantityType(.stepCount), predicate: nil)
+        builder?.dataSource = dataSource
 
         let now = Date()
         startDate = now
@@ -278,6 +285,7 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
         case "Elliptical": return .elliptical
         case "Dance": return .socialDance
         case "Cooldown": return .cooldown
+        case "Hyrox": return .highIntensityIntervalTraining
         default: return .other
         }
     }
@@ -285,7 +293,11 @@ final class WorkoutCoordinator: NSObject, ObservableObject {
     // MARK: - Distance type for current workout
 
     private var distanceType: HKQuantityType {
-        currentActivityType == .cycling
+        distanceTypeFor(currentActivityType)
+    }
+
+    private func distanceTypeFor(_ activityType: HKWorkoutActivityType) -> HKQuantityType {
+        activityType == .cycling
             ? HKQuantityType(.distanceCycling)
             : HKQuantityType(.distanceWalkingRunning)
     }

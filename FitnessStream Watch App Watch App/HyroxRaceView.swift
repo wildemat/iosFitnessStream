@@ -119,16 +119,16 @@ struct HyroxRaceView: View {
     }
 
     /// The green "actual" value: current-segment pace for runs (this run only,
-    /// never a race-wide average), station clock everywhere else. Falls back
-    /// to the clock until enough of the run has accumulated to trust the pace.
+    /// never a race-wide average), station clock everywhere else. Runs show a
+    /// pace placeholder until enough distance has accumulated to trust one.
     private func actualText(_ state: HyroxWatchState) -> String {
         let seconds = stationSeconds(state)
         guard state.currentStation?.isRun == true else { return formatTime(seconds) }
 
         let deltaMeters = coordinator.distanceMeters - coordinator.hyroxStationStartDistance
-        guard deltaMeters >= 25, seconds >= 5 else { return formatTime(seconds) }
+        guard deltaMeters >= 25, seconds >= 5 else { return "--:-- /km" }
         let pace = (seconds / 60.0) / (deltaMeters / 1000.0)
-        guard pace.isFinite, pace > 0 else { return formatTime(seconds) }
+        guard pace.isFinite, pace > 0 else { return "--:-- /km" }
         return "\(formatTime(pace * 60)) /km"
     }
 
